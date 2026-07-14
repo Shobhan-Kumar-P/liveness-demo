@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: liveness-active-demo
+    runtime: python
+    plan: free
+    # --workers 1 is REQUIRED: sessions/nonces live in memory (InMemorySessionStore),
+    # so a nonce issued by one worker is invisible to another. Do NOT raise this
+    # without first swapping in RedisSessionStore.
+    startCommand: uvicorn app.api.main:app --host 0.0.0.0 --port $PORT --workers 1
+    buildCommand: pip install -r requirements.txt
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.4"
