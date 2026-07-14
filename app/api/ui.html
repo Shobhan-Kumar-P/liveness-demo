@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Active Liveness — Live</title>
+<style>
+  :root{
+    --bg:#0b0f14; --panel:#111820; --panel2:#0e141b; --line:#1e2a36;
+    --ink:#d8e2ec; --muted:#6b7d8f; --dim:#41505f;
+    --live:#3fe0a0; --warn:#f5b544; --dead:#ff5a6a; --accent:#5ac8fa;
+    --mono:'JetBrains Mono',ui-monospace,'SF Mono',Menlo,Consolas,monospace;
+    --sans:'Inter',system-ui,-apple-system,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--ink);font-family:var(--sans);min-height:100vh;padding:20px;line-height:1.5}
+  .wrap{max-width:1180px;margin:0 auto}
+  header{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;padding-bottom:14px;border-bottom:1px solid var(--line);margin-bottom:16px}
+  header h1{font-size:19px;font-weight:600;letter-spacing:-0.02em}
+  header .sub{font-family:var(--mono);font-size:11px;color:var(--muted);letter-spacing:0.04em}
+  header .srv{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--dim)}
+  header .srv b{color:var(--live)}
+  .grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:18px}
+  @media(max-width:880px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .card h2{font-family:var(--mono);font-size:10.5px;font-weight:500;letter-spacing:0.12em;text-transform:uppercase;color:var(--muted);padding:11px 14px;border-bottom:1px solid var(--line)}
+  .card .body{padding:14px}
+  .stage{position:relative;background:#05080b;aspect-ratio:4/3;border-radius:8px;overflow:hidden}
+  video,canvas.overlay{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+  video{transform:scaleX(-1)} canvas.overlay{transform:scaleX(-1)}
+  .flashcue{position:absolute;inset:0;background:var(--accent);opacity:0;pointer-events:none;display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:34px;font-weight:700;color:#05080b;letter-spacing:0.1em}
+  .flashcue.on{opacity:0.92}
+  .statusbar{position:absolute;left:0;right:0;bottom:0;padding:8px 12px;background:linear-gradient(transparent,#05080b);font-family:var(--mono);font-size:12px;display:flex;justify-content:space-between}
+  .controls{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap}
+  button{font-family:var(--mono);font-size:12px;letter-spacing:0.03em;background:var(--panel2);color:var(--ink);border:1px solid var(--line);padding:9px 15px;border-radius:7px;cursor:pointer;transition:.15s}
+  button:hover:not(:disabled){border-color:var(--accent);color:#fff}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  button.primary{background:var(--accent);color:#05080b;border-color:var(--accent);font-weight:600}
+  .ear-hero{display:flex;align-items:flex-end;gap:16px;margin-bottom:12px}
+  .ear-val{font-family:var(--mono);font-size:44px;font-weight:700;line-height:.9;letter-spacing:-0.02em}
+  .ear-val small{font-size:14px;color:var(--muted);font-weight:400;margin-left:6px}
+  .ear-meta{font-family:var(--mono);font-size:11px;color:var(--muted);padding-bottom:5px}
+  .trace{width:100%;height:88px;background:var(--panel2);border:1px solid var(--line);border-radius:7px;display:block}
+  .fsm{display:flex;gap:5px;margin:13px 0 3px}
+  .fsm .st{flex:1;text-align:center;font-family:var(--mono);font-size:9.5px;letter-spacing:0.06em;padding:7px 2px;border:1px solid var(--line);border-radius:6px;color:var(--dim);transition:.12s}
+  .fsm .st.active{color:#05080b;background:var(--accent);border-color:var(--accent);font-weight:700}
+  table{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:12px}
+  td{padding:6px 4px;border-bottom:1px solid var(--panel2)}
+  td.k{color:var(--muted)} td.v{text-align:right;color:var(--ink)}
+  td.v .tag{padding:1px 7px;border-radius:4px;font-size:11px;font-weight:600}
+  .tag.live{background:rgba(63,224,160,.14);color:var(--live)}
+  .tag.warn{background:rgba(245,181,68,.14);color:var(--warn)}
+  .tag.dead{background:rgba(255,90,106,.14);color:var(--dead)}
+  .sectlabel{font-family:var(--mono);font-size:9.5px;letter-spacing:0.12em;text-transform:uppercase;color:var(--dim);margin:14px 0 4px;padding-top:8px;border-top:1px dashed var(--line)}
+  .sectlabel:first-child{border-top:none;padding-top:0;margin-top:0}
+  .verdict{text-align:center;font-family:var(--mono);font-size:24px;font-weight:700;letter-spacing:0.08em;padding:16px;border-radius:9px;border:1px solid var(--line);margin-top:4px;background:var(--panel2);color:var(--muted)}
+  .verdict.LIVE{color:var(--live);border-color:rgba(63,224,160,.4);background:rgba(63,224,160,.07)}
+  .verdict.NOT_LIVE{color:var(--dead);border-color:rgba(255,90,106,.4);background:rgba(255,90,106,.07)}
+  .verdict.RECHALLENGE{color:var(--warn);border-color:rgba(245,181,68,.4);background:rgba(245,181,68,.07)}
+  .verdict .score{font-size:20px;opacity:.85;margin-left:10px;font-weight:600}
+  .note{font-size:11.5px;color:var(--muted);margin-top:10px;line-height:1.6}
+  .note code{font-family:var(--mono);color:var(--accent);font-size:11px}
+  .banner{font-family:var(--mono);font-size:11px;padding:9px 12px;border-radius:7px;margin-bottom:14px;background:rgba(90,200,250,.08);border:1px solid rgba(90,200,250,.25);color:var(--accent)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Active Liveness</h1>
+    <span class="sub">EAR · FSM · REACTION · verified by Python server</span>
+    <span class="srv">server: <b id="srvStatus">checking…</b></span>
+  </header>
+  <div class="banner" id="banner">Loading MediaPipe model…</div>
+  <div class="grid">
+    <div>
+      <div class="card">
+        <h2>Camera</h2>
+        <div class="body">
+          <div class="stage">
+            <video id="video" autoplay muted playsinline></video>
+            <canvas class="overlay" id="overlay"></canvas>
+            <div class="flashcue" id="flashcue">BLINK</div>
+            <div class="statusbar"><span id="phase" style="color:var(--muted)">idle</span><span id="fps" style="color:var(--dim)">– fps</span></div>
+          </div>
+          <div class="controls">
+            <button class="primary" id="startBtn" disabled>Enable camera</button>
+            <button id="challengeBtn" disabled>Run flash challenge</button>
+            <button id="naturalBtn" disabled>Natural blink test (10s)</button>
+          </div>
+          <p class="note">The camera and MediaPipe run in your browser for the live preview.
+          The <strong>verdict is computed by the Python server</strong>. <strong>Flash challenge</strong>
+          is the replay-resistant path (blink on each flash). <strong>Natural blink test</strong> just
+          asks you to blink for 10s — friendlier, but a passive-style signal, not a replay defense.</p>
+        </div>
+      </div>
+      <div class="card" style="margin-top:18px">
+        <h2>Live EAR (browser preview)</h2>
+        <div class="body">
+          <div class="ear-hero">
+            <div class="ear-val" id="earVal">–.–––<small>EAR</small></div>
+            <div class="ear-meta" id="earMeta">baseline: –<br>thresh: – / –</div>
+          </div>
+          <canvas class="trace" id="trace" width="560" height="88"></canvas>
+          <div class="fsm" id="fsmRow">
+            <div class="st" data-s="OPEN">OPEN</div><div class="st" data-s="CLOSING">CLOSING</div>
+            <div class="st" data-s="CLOSED">CLOSED</div><div class="st" data-s="OPENING">OPENING</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div>
+      <div class="card">
+        <h2>Server result — ActiveLaneResult</h2>
+        <div class="body">
+          <div class="verdict" id="verdict">—</div>
+          <div class="sectlabel">Decision channel</div><table><tbody id="tblDecision"></tbody></table>
+          <div class="sectlabel">Challenge / reaction</div><table><tbody id="tblChallenge"></tbody></table>
+          <div class="sectlabel">Trust metadata (fusion inputs)</div><table><tbody id="tblTrust"></tbody></table>
+          <div class="sectlabel">Provenance (real server state)</div><table><tbody id="tblProv"></tbody></table>
+          <p class="note">Every value here is computed by the <strong>server</strong> from the landmark
+          stream — including the real <code>nonce</code>, single-use consume, and gate checks. The live
+          EAR on the left is a browser preview; the server re-derives everything authoritatively.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import { FaceLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+
+const CFG={EAR_CLOSE_FRACTION:0.60,EAR_OPEN_FRACTION:0.75,MIN_CLOSED_MS:80,MAX_CLOSED_MS:450,
+  BASELINE_MIN:0.10,BASELINE_MAX:0.50,CONF_MIN:0.5,JITTER_MAX:0.08,YAW_MAX:0.55,PITCH_MAX:0.45};
+const LEFT_EYE=[33,160,158,133,153,144],RIGHT_EYE=[362,385,387,263,373,380];
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+function eyeEAR(p){const v=dist(p[1],p[5])+dist(p[2],p[4]);const h=2*dist(p[0],p[3]);return h<1e-9?0:v/h;}
+function computeEAR(lm){return (eyeEAR(LEFT_EYE.map(i=>lm[i]))+eyeEAR(RIGHT_EYE.map(i=>lm[i])))/2;}
+function headPose(lm){const nose=lm[1],lf=lm[234],rf=lm[454],top=lm[10],chin=lm[152];
+  const halfW=Math.max(1e-6,Math.abs(rf.x-lf.x)/2),yaw=(nose.x-(lf.x+rf.x)/2)/halfW;
+  const halfH=Math.max(1e-6,Math.abs(chin.y-top.y)/2),pitch=(nose.y-(top.y+chin.y)/2)/halfH;
+  return Math.abs(yaw)<=CFG.YAW_MAX&&Math.abs(pitch)<=CFG.PITCH_MAX;}
+function geomPlaus(lm){const lw=Math.abs(lm[133].x-lm[33].x),rw=Math.abs(lm[263].x-lm[362].x),
+  fw=Math.max(1e-6,Math.abs(lm[454].x-lm[234].x)),r=(lw+rw)/(2*fw);return r<0.05?0:(r<0.10?0.5:1.0);}
+function eyePts(lm){return [...LEFT_EYE,...RIGHT_EYE].map(i=>lm[i]);}
+function frameConf(lm,prev){const ep=eyePts(lm);const geom=geomPlaus(lm);const pose=headPose(lm)?1:0.3;
+  let stab=1;if(prev){let s=0;for(let i=0;i<ep.length;i++)s+=Math.hypot(ep[i].x-prev[i].x,ep[i].y-prev[i].y);
+  const m=s/ep.length;if(m>CFG.JITTER_MAX)stab=Math.max(0,1-(m-CFG.JITTER_MAX)/CFG.JITTER_MAX);}
+  return {conf:geom*pose*stab,ep};}
+class BlinkFSM{constructor(b){this.close=b*CFG.EAR_CLOSE_FRACTION;this.open=b*CFG.EAR_OPEN_FRACTION;
+  this.state="OPEN";this.cs=null;}
+  step(ear,conf,t){if(conf<CFG.CONF_MIN){this.state="OPEN";this.cs=null;return null;}
+  switch(this.state){case "OPEN":if(ear<this.close){this.state="CLOSING";this.cs=t;}break;
+  case "CLOSING":if(ear<this.close)this.state="CLOSED";else{this.state="OPEN";this.cs=null;}break;
+  case "CLOSED":if(ear>this.open)this.state="OPENING";break;
+  case "OPENING":if(ear>this.open){this.state="OPEN";const d=t-(this.cs??t);this.cs=null;
+    if(d>=CFG.MIN_CLOSED_MS&&d<=CFG.MAX_CLOSED_MS)return{t,d};}break;}return null;}}
+
+const $=id=>document.getElementById(id);
+const video=$("video"),overlay=$("overlay"),octx=overlay.getContext("2d"),trace=$("trace"),tctx=trace.getContext("2d");
+let landmarker=null,running=false,prevEP=null,mode="idle",liveFSM=null,liveBaseline=null;
+let earHist=[],lastT=performance.now(),fpsEMA=0;
+
+// server health
+fetch("/health").then(r=>r.json()).then(d=>{$("srvStatus").textContent="online";})
+  .catch(()=>{$("srvStatus").textContent="offline";$("srvStatus").style.color="var(--dead)";});
+
+async function init(){
+  try{
+    const fs=await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+    landmarker=await FaceLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:
+      "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"},
+      runningMode:"VIDEO",numFaces:2});
+    $("banner").textContent="Model ready. Click “Enable camera”.";$("banner").style.color="var(--live)";
+    $("startBtn").disabled=false;
+  }catch(e){$("banner").textContent="Model load failed: "+e.message;$("banner").style.color="var(--dead)";}
+}
+init();
+
+$("startBtn").addEventListener("click",async()=>{
+  try{
+    const s=await navigator.mediaDevices.getUserMedia({video:{width:640,height:480,facingMode:"user"}});
+    video.srcObject=s;await video.play();
+    overlay.width=video.videoWidth;overlay.height=video.videoHeight;
+    running=true;mode="free";prevEP=null;liveFSM=null;
+    $("startBtn").disabled=true;$("challengeBtn").disabled=false;$("naturalBtn").disabled=false;$("phase").textContent="tracking";
+    $("banner").textContent="Camera live. Blink to preview EAR, or run the flash challenge.";
+    loop();
+  }catch(e){$("banner").textContent="Camera error: "+e.message;$("banner").style.color="var(--dead)";}
+});
+
+function loop(){
+  if(!running)return;
+  const now=performance.now(),dt=now-lastT;lastT=now;
+  if(dt>0){const i=1000/dt;fpsEMA=fpsEMA?fpsEMA*0.9+i*0.1:i;}
+  $("fps").textContent=fpsEMA.toFixed(0)+" fps";
+  const res=landmarker.detectForVideo(video,now);
+  octx.clearRect(0,0,overlay.width,overlay.height);
+  const faceCount=(res.faceLandmarks&&res.faceLandmarks.length)||0;
+  if(ch)ch.faceCount=faceCount;
+  if(nat)nat.faceCount=faceCount;
+  if(res.faceLandmarks&&res.faceLandmarks.length){
+    const lm=res.faceLandmarks[0];const {conf,ep}=frameConf(lm,prevEP);prevEP=ep;
+    const ear=computeEAR(lm);drawEyes(lm,conf);updateEAR(ear,conf);
+    if(mode==="free"){
+      if(!liveFSM){liveBaseline=Math.min(CFG.BASELINE_MAX,Math.max(CFG.BASELINE_MIN,ear));
+        liveFSM=new BlinkFSM(liveBaseline);setMeta(liveBaseline);}
+      liveFSM.step(ear,conf,now);setFSM(liveFSM.state);
+    }
+    if(mode==="challenge")chTick(lm,ear,conf,now);
+    if(mode==="natural")natTick(lm,ear,conf,now);
+  }else{updateEAR(null,0);setFSM(null);}
+  requestAnimationFrame(loop);
+}
+function drawEyes(lm,conf){octx.fillStyle=conf<CFG.CONF_MIN?"#ff5a6a":"#5ac8fa";
+  for(const i of [...LEFT_EYE,...RIGHT_EYE]){const p=lm[i];octx.beginPath();octx.arc(p.x*overlay.width,p.y*overlay.height,2.2,0,7);octx.fill();}}
+function updateEAR(ear,conf){const el=$("earVal");
+  if(ear==null){el.innerHTML='–.–––<small>no face</small>';}
+  else{el.style.color=conf<CFG.CONF_MIN?"var(--dead)":"var(--ink)";
+    el.innerHTML=ear.toFixed(3)+'<small>EAR'+(conf<CFG.CONF_MIN?' · occluded':'')+'</small>';}
+  earHist.push(ear);if(earHist.length>140)earHist.shift();drawTrace();}
+function drawTrace(){const w=trace.width,h=trace.height;tctx.clearRect(0,0,w,h);
+  if(liveBaseline){const map=v=>h-(Math.min(v,0.5)/0.5)*h;
+    for(const [val,c] of [[liveBaseline*CFG.EAR_CLOSE_FRACTION,"#f5b544"],[liveBaseline*CFG.EAR_OPEN_FRACTION,"#3fe0a0"]]){
+      tctx.strokeStyle=c+"66";tctx.beginPath();tctx.moveTo(0,map(val));tctx.lineTo(w,map(val));tctx.stroke();}}
+  tctx.strokeStyle="#5ac8fa";tctx.lineWidth=1.6;tctx.beginPath();
+  for(let i=0;i<earHist.length;i++){const v=earHist[i];if(v==null)continue;
+    const x=(i/139)*w,y=h-(Math.min(v,0.5)/0.5)*h;i===0?tctx.moveTo(x,y):tctx.lineTo(x,y);}tctx.stroke();}
+function setMeta(b){$("earMeta").innerHTML=`baseline: ${b.toFixed(3)}<br>thresh: `+
+  `<span style="color:var(--warn)">${(b*CFG.EAR_CLOSE_FRACTION).toFixed(3)}</span> / `+
+  `<span style="color:var(--live)">${(b*CFG.EAR_OPEN_FRACTION).toFixed(3)}</span>`;}
+function setFSM(s){document.querySelectorAll("#fsmRow .st").forEach(el=>el.classList.toggle("active",el.dataset.s===s));}
+
+// ---- flash challenge: fetch real nonce, capture, POST to server ----
+let ch=null;
+$("challengeBtn").addEventListener("click",async()=>{
+  $("challengeBtn").disabled=true;$("banner").textContent="Requesting challenge from server…";
+  let spec;
+  try{ spec=await (await fetch("/challenge",{method:"POST"})).json(); }
+  catch(e){$("banner").textContent="Server /challenge failed: "+e.message;$("banner").style.color="var(--dead)";$("challengeBtn").disabled=false;return;}
+  ch={spec,t0:performance.now(),frames:[],fired:new Set()};
+  mode="challenge";prevEP=null;liveBaseline=null;
+  $("phase").textContent="challenge · lead-in";
+  $("banner").textContent="Keep eyes OPEN during lead-in, then BLINK on each flash.";
+  $("banner").style.color="var(--accent)";
+});
+function chTick(lm,ear,conf,now){
+  const rel=Math.round(now-ch.t0);
+  ch.frames.push({frame_index:ch.frames.length,timestamp_ms:rel,
+    face_count:ch.faceCount??1,
+    landmarks:lm.map(p=>({x:p.x,y:p.y,z:p.z}))});
+  for(const f of ch.spec.flash_at_ms){if(rel>=f&&rel<f+400&&!ch.fired.has(f)){ch.fired.add(f);flash();}}
+  $("phase").textContent="challenge · "+(rel<ch.spec.lead_in_ms?"lead-in":"react");
+  if(rel>=ch.spec.window_ms)finishChallenge();
+}
+function flash(){const el=$("flashcue");el.classList.add("on");setTimeout(()=>el.classList.remove("on"),260);}
+
+// ---- natural blink test: no flashes, 10s, blink freely ----
+let nat=null;
+$("naturalBtn").addEventListener("click",async()=>{
+  $("naturalBtn").disabled=true;$("challengeBtn").disabled=true;
+  $("banner").textContent="Requesting natural-blink session from server…";
+  let spec;
+  try{ spec=await (await fetch("/challenge/natural",{method:"POST"})).json(); }
+  catch(e){$("banner").textContent="Server /challenge/natural failed: "+e.message;$("banner").style.color="var(--dead)";$("naturalBtn").disabled=false;$("challengeBtn").disabled=false;return;}
+  nat={spec,t0:performance.now(),frames:[],faceCount:1};
+  mode="natural";prevEP=null;liveBaseline=null;
+  $("banner").textContent="Please blink your eyes naturally for 10 seconds. You can close them in between.";
+  $("banner").style.color="var(--accent)";
+});
+function natTick(lm,ear,conf,now){
+  const rel=Math.round(now-nat.t0);
+  nat.frames.push({frame_index:nat.frames.length,timestamp_ms:rel,
+    face_count:nat.faceCount??1,
+    landmarks:lm.map(p=>({x:p.x,y:p.y,z:p.z}))});
+  const remain=Math.max(0,Math.ceil((nat.spec.window_ms-rel)/1000));
+  $("phase").textContent="natural blink · "+remain+"s left";
+  if(rel>=nat.spec.window_ms)finishNatural();
+}
+async function finishNatural(){
+  mode="idle";$("phase").textContent="uploading to server…";
+  const payload={session_id:nat.spec.session_id,nonce:nat.spec.nonce,frames:nat.frames};
+  let r;
+  try{ r=await (await fetch("/verify/natural",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)})).json(); }
+  catch(e){$("banner").textContent="Server /verify/natural failed: "+e.message;$("banner").style.color="var(--dead)";$("naturalBtn").disabled=false;$("challengeBtn").disabled=false;mode="free";liveFSM=null;return;}
+  renderNatural(r);
+  const dec=r.active_decision||r.fused_decision;
+  $("banner").textContent = dec==="LIVE" ? "LIVE — natural human blinking detected."
+    : "NOT_LIVE / RECHALLENGE — "+(r.detail||"not enough natural blinking detected.");
+  $("banner").style.color = dec==="LIVE"?"var(--live)":"var(--warn)";
+  $("naturalBtn").disabled=false;$("challengeBtn").disabled=false;mode="free";liveFSM=null;
+}
+function renderNatural(r){
+  const dec=r.fused_decision||r.active_decision||"—";
+  const v=$("verdict");
+  const pct = (r.score_pct!=null)?r.score_pct:(r.active_score!=null?Math.round(r.active_score*1000)/10:null);
+  v.innerHTML = dec + (pct!=null ? ' <span class="score">'+pct.toFixed(1)+'%</span>' : '');
+  v.className="verdict "+dec;
+  rows("tblDecision",[
+    ["mode","natural blink (10s)"],
+    ["active_decision",r.active_decision??"—",dec==="LIVE"?"live":(dec==="NOT_LIVE"?"dead":"warn")],
+    ["gate_passed",String(r.gate_passed),r.gate_passed?"live":"dead"],
+    ["challenge_satisfied",String(r.challenge_satisfied??"—"),r.challenge_satisfied?"live":"warn"],
+    ["active_score",fmt(r.active_score),r.active_score>=0.8?"live":(r.active_score>0?"warn":"dead")],
+  ]);
+  rows("tblChallenge",[
+    ["blinks_detected",r.reactions_matched??"—",r.reactions_matched>=(r.reactions_required??2)?"live":"warn"],
+    ["min_required",r.reactions_required??"—"],
+    ["first_blink_ms",r.response_latency_ms??"—"],
+    ["window_ms",nat.spec.window_ms],
+    ["fps_observed",fmt(r.fps_observed)],
+  ]);
+  rows("tblTrust",[
+    ["occluded_frame_ratio",fmt(r.occluded_frame_ratio),r.occluded_frame_ratio>0.35?"dead":"live"],
+    ["landmark_confidence_mean",fmt(r.landmark_confidence_mean)],
+    ["head_pose_ok",String(r.head_pose_ok),r.head_pose_ok?"live":"warn"],
+    ["usable_frame_count",r.usable_frame_count??"—"],
+  ]);
+  rows("tblProv",[
+    ["session_id",r.session_id??nat.spec.session_id],
+    ["nonce",(r.nonce??nat.spec.nonce).slice(0,22)+"…"],
+  ]);
+}
+
+async function finishChallenge(){
+  mode="idle";$("phase").textContent="uploading to server…";
+  const payload={session_id:ch.spec.session_id,nonce:ch.spec.nonce,frames:ch.frames};
+  let r;
+  try{ r=await (await fetch("/verify/debug",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)})).json(); }
+  catch(e){$("banner").textContent="Server /verify failed: "+e.message;$("banner").style.color="var(--dead)";$("challengeBtn").disabled=false;mode="free";liveFSM=null;return;}
+  renderResult(r);
+  const dec=r.active_decision||r.fused_decision;
+  $("banner").textContent = dec==="LIVE" ? "LIVE — server matched your reactions."
+    : "RECHALLENGE / NOT_LIVE — "+(r.detail||"reactions didn't match. Try again.");
+  $("banner").style.color = dec==="LIVE"?"var(--live)":"var(--warn)";
+  $("challengeBtn").disabled=false;mode="free";liveFSM=null;
+}
+
+function renderResult(r){
+  const dec=r.fused_decision||r.active_decision||"—";
+  const v=$("verdict");
+  const pct = (r.score_pct!=null)?r.score_pct:(r.active_score!=null?Math.round(r.active_score*1000)/10:null);
+  v.innerHTML = dec + (pct!=null ? ' <span class="score">'+pct.toFixed(1)+'%</span>' : '');
+  v.className="verdict "+dec;
+  rows("tblDecision",[
+    ["active_decision",r.active_decision??"—",dec==="LIVE"?"live":(dec==="NOT_LIVE"?"dead":"warn")],
+    ["gate_passed",String(r.gate_passed),r.gate_passed?"live":"dead"],
+    ["gate_failure_reason",r.gate_failure_reason??"NONE",(r.gate_failure_reason&&r.gate_failure_reason!=="NONE")?"warn":""],
+    ["challenge_satisfied",String(r.challenge_satisfied??"—"),r.challenge_satisfied?"live":"warn"],
+    ["active_score",fmt(r.active_score),r.active_score>=0.8?"live":(r.active_score>0?"warn":"dead")],
+  ]);
+  rows("tblChallenge",[
+    ["reactions_matched",(r.reactions_matched??"—")+" / "+(r.reactions_required??"—"),r.reactions_matched===r.reactions_required?"live":"warn"],
+    ["response_latency_ms",r.response_latency_ms??"—"],
+    ["flashes_at_ms","["+(ch.spec.flash_at_ms.join(", "))+"]"],
+    ["window_ms",ch.spec.window_ms],
+    ["fps_observed",fmt(r.fps_observed)],
+  ]);
+  rows("tblTrust",[
+    ["occluded_frame_ratio",fmt(r.occluded_frame_ratio),r.occluded_frame_ratio>0.35?"dead":"live"],
+    ["landmark_confidence_mean",fmt(r.landmark_confidence_mean)],
+    ["head_pose_ok",String(r.head_pose_ok),r.head_pose_ok?"live":"warn"],
+    ["usable_frame_count",r.usable_frame_count??"—"],
+  ]);
+  rows("tblProv",[
+    ["session_id",r.session_id??ch.spec.session_id],
+    ["nonce",(r.nonce??ch.spec.nonce).slice(0,22)+"…"],
+  ]);
+}
+function fmt(x){return (x==null||isNaN(x))?"—":Number(x).toFixed(3);}
+function rows(id,pairs){const tb=$(id);tb.innerHTML="";
+  for(const [k,val,tag] of pairs){const tr=document.createElement("tr");
+    tr.innerHTML=`<td class="k">${k}</td><td class="v">${tag?`<span class="tag ${tag}">${val}</span>`:val}</td>`;tb.appendChild(tr);}}
+</script>
+</body>
+</html>
